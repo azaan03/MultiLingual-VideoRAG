@@ -1,0 +1,14 @@
+openai-whisper
+sarvamai
+langchain
+langchain-core
+langchain-mistralai
+langchain-chroma
+langchain-huggingface
+chromadb
+sentence-transformers
+streamlit
+python-dotenv
+pytube
+yt-dlp
+reportlab
