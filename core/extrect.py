@@ -1,13 +1,16 @@
-from langchain_mistralai import ChatMistralAI
+from dotenv import load_dotenv
+from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 import os
 
+load_dotenv()
+
 
 def get_llm():
-    return ChatMistralAI(
-        model="mistral-small-latest",
-        mistral_api_key=os.getenv("MISTRAL_API_KEY"),
+    return ChatGroq(
+        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+        api_key=os.getenv("GROQ_API_KEY"),
         temperature=0.2
     )
 
