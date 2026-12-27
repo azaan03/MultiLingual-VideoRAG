@@ -8,6 +8,17 @@ import os
 
 load_dotenv()
 
+SUPPORTED_LANGUAGES = [
+    "English",
+    "Urdu",
+    "Hindi",
+    "Roman Urdu",
+    "Arabic",
+    "Spanish",
+    "French",
+    "German",
+]
+
 
 def get_llm():
     return ChatGroq(
@@ -26,7 +37,11 @@ def split_transcript(transcript: str) -> list:
     return splitter.split_text(transcript)
 
 
-def summarize(transcript: str) -> str:
+def summarize(transcript: str, language: str = "English") -> str:
+    if not transcript or not transcript.strip():
+        raise ValueError("Transcript cannot be empty.")
+
+    target_language = (language or "English").strip() or "English"
     llm = get_llm()
 
     # Map Prompt
@@ -50,29 +65,34 @@ def summarize(transcript: str) -> str:
     combined_prompt = ChatPromptTemplate.from_messages([
         (
             "system",
-            "You are an expert meeting summarizer. Combine these partial summaries "
-            "into one final professional meeting summary in bullet points."
+            "You are an expert multilingual meeting summarizer. Combine these partial summaries "
+            "into one final professional meeting summary in bullet points. "
+            "Write the entire summary strictly in {language}."
         ),
         ("human", "{text}")
     ])
 
     combined_chain = combined_prompt | llm | StrOutputParser()
 
-    return combined_chain.invoke({"text": combined})
+    return combined_chain.invoke({"text": combined, "language": target_language})
 
 
-def generate_title(transcript: str) -> str:
+def generate_title(transcript: str, language: str = "English") -> str:
+    if not transcript or not transcript.strip():
+        raise ValueError("Transcript cannot be empty.")
+
+    target_language = (language or "English").strip() or "English"
     llm = get_llm()
 
     title_prompt = ChatPromptTemplate.from_messages([
         (
             "system",
             "Based on the meeting transcript, generate a short professional meeting title "
-            "(max 8 words). Only return the title, nothing else."
+            "(max 8 words) in {language}. Only return the title, nothing else."
         ),
         ("human", "{text}")
     ])
 
     title_chain = title_prompt | llm | StrOutputParser()
 
-    return title_chain.invoke({"text": transcript[:2000]})
+    return title_chain.invoke({"text": transcript[:2000], "language": target_language})

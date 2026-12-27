@@ -177,12 +177,7 @@ def process_input(
 
     # Step 3: Split into chunks
     print("Splitting audio into chunks...")
-
-    chunks = chunk_audio(
-        converted_path,
-        chunk_length_min=chunk_length_min
-    )
-
+    chunks = chunk_audio(converted_path, chunk_length_min=chunk_length_min)
     print(f"Audio ready: {len(chunks)} chunk(s) created.")
 
     # Final output for Whisper
