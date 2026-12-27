@@ -156,4 +156,5 @@ xxhash==4.0.1
 yarl==1.24.5
 yt-dlp==2026.12.12
 yt-dlp-ejs==0.9.0
+curl-cffi==0.17.1
 zstandard==0.25.0

@@ -3,8 +3,10 @@
 import base64
 import os
 from pathlib import Path
+import shutil
 
 import yt_dlp
+from yt_dlp.networking.impersonate import ImpersonateTarget
 
 # ---------------------------------------
 # 1. Configuration
@@ -43,9 +45,17 @@ if os.path.isfile(os.path.join(FFMPEG_PATH, "ffprobe.exe")):
 
 # Resolve optional YouTube cookies file from env (path or raw/base64 content)
 def _resolve_cookies_file() -> str | None:
+    target = DOWNLOAD_DIR / ".ytdlp_cookies.txt"
+
     cookies_file = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
     if cookies_file and os.path.isfile(cookies_file):
-        return cookies_file
+        # Copy to a writable location because cloud secret mounts (e.g., /etc/secrets) are read-only
+        shutil.copyfile(cookies_file, target)
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+        return str(target)
 
     cookies_content = os.environ.get("YTDLP_COOKIES_CONTENT", "").strip()
     if not cookies_content:
@@ -60,13 +70,23 @@ def _resolve_cookies_file() -> str | None:
         except Exception:
             pass
 
-    target = DOWNLOAD_DIR / ".ytdlp_cookies.txt"
+    if "\\n" in cookies_content and "\n" not in cookies_content:
+        cookies_content = cookies_content.replace("\\r\\n", "\n").replace("\\n", "\n")
+
     target.write_text(cookies_content, encoding="utf-8")
     try:
         os.chmod(target, 0o600)
     except OSError:
         pass
     return str(target)
+
+
+def _has_curl_cffi() -> bool:
+    try:
+        import curl_cffi  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 
 # Download audio from a YouTube/video URL and extract it as a WAV file
@@ -80,7 +100,6 @@ def download_audio_from_url(url: str) -> str:
         "fragment_retries": 3,
         "socket_timeout": 30,
         "geo_bypass": True,
-        "source_address": "0.0.0.0",
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
@@ -89,6 +108,13 @@ def download_audio_from_url(url: str) -> str:
         ],
         "quiet": True,
     }
+
+    if _has_curl_cffi():
+        base_options["impersonate"] = ImpersonateTarget.from_str("chrome")
+
+    deno_path = shutil.which("deno")
+    if deno_path:
+        base_options["js_runtimes"] = {"deno": {"path": deno_path}}
 
     if os.path.isdir(FFMPEG_PATH):
         base_options["ffmpeg_location"] = FFMPEG_PATH
@@ -101,13 +127,16 @@ def download_audio_from_url(url: str) -> str:
     if proxy:
         base_options["proxy"] = proxy
 
-    # Try default client first (uses yt-dlp-ejs + Deno), then fallback YouTube clients
-    # when cloud/datacenter IPs trigger "Failed to extract any player response"
+    po_token = os.environ.get("YTDLP_PO_TOKEN", "").strip()
+
+    # Try default client first (uses yt-dlp-ejs + Deno + Chrome TLS impersonation),
+    # then cycle fallback YouTube clients for cloud/datacenter IPs
     client_strategies: list[list[str] | None] = [
         None,
-        ["android_vr", "tv"],
+        ["android", "tv_simply"],
+        ["web_embedded", "tv"],
         ["mweb", "ios"],
-        ["web_safari", "web"],
+        ["android_vr", "web_safari"],
     ]
 
     info = None
@@ -116,8 +145,13 @@ def download_audio_from_url(url: str) -> str:
 
     for clients in client_strategies:
         options = dict(base_options)
+        yt_args: dict[str, list[str]] = {}
         if clients is not None:
-            options["extractor_args"] = {"youtube": {"player_client": clients}}
+            yt_args["player_client"] = clients
+        if po_token:
+            yt_args["po_token"] = [po_token]
+        if yt_args:
+            options["extractor_args"] = {"youtube": yt_args}
 
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
@@ -127,6 +161,8 @@ def download_audio_from_url(url: str) -> str:
             break
         except Exception as exc:
             last_error = exc
+            label = ",".join(clients) if clients else "default"
+            print(f"[yt-dlp] client={label} failed: {exc}")
             msg = str(exc).lower()
             retryable = any(
                 marker in msg
@@ -137,6 +173,7 @@ def download_audio_from_url(url: str) -> str:
                     "http error 403",
                     "unable to extract",
                     "player response",
+                    "impersonate",
                 )
             )
             if not retryable:

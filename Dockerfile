@@ -37,7 +37,7 @@ RUN pip install --no-cache-dir \
     sentence-transformers \
     openai-whisper \
     pydub \
-    && pip install --no-cache-dir -U "yt-dlp[default]"
+    && pip install --no-cache-dir -U "yt-dlp[default,curl-cffi]"
 
 # Copy application source code
 COPY core/ ./core/
