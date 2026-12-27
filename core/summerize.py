@@ -74,6 +74,20 @@ def summarize(transcript: str, language: str = "English") -> str:
 
     combined = "\n\n".join(chunk_summaries)
 
+    # Guard against very long videos whose combined partial summaries exceed Groq TPM limits
+    for _ in range(3):
+        if len(combined) <= 6000:
+            break
+        reduced_chunks = split_transcript(combined)
+        next_combined = "\n\n".join(
+            map_chain.invoke({"text": part})
+            for part in reduced_chunks
+        )
+        if len(next_combined) >= len(combined):
+            combined = next_combined[:6000]
+            break
+        combined = next_combined
+
     # Reduce step: combine partial summaries in the target language
     combined_prompt = ChatPromptTemplate.from_messages([
         (
@@ -87,7 +101,7 @@ def summarize(transcript: str, language: str = "English") -> str:
 
     combined_chain = combined_prompt | llm | StrOutputParser()
 
-    return combined_chain.invoke({"text": combined, "language": target_language})
+    return combined_chain.invoke({"text": combined[:6000], "language": target_language})
 
 
 # Generate a short professional title (max 8 words) in the chosen language
