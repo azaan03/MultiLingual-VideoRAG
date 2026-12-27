@@ -15,12 +15,28 @@ if str(PROJECT_ROOT) not in sys.path:
 load_dotenv(PROJECT_ROOT / ".env")
 load_dotenv(PROJECT_ROOT / "backend" / ".env")
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg2://postgres:postgres@localhost:5432/multilingual_video_rag",
+# Normalize Render/Heroku postgres:// or plain postgresql:// URLs for SQLAlchemy + psycopg2
+def normalize_database_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg2://" + cleaned[len("postgres://"):]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + cleaned[len("postgresql://"):]
+    return cleaned
+
+
+DATABASE_URL = normalize_database_url(
+    os.getenv(
+        "DATABASE_URL",
+        "postgresql+psycopg2://postgres:postgres@localhost:5432/multilingual_video_rag",
+    )
 )
 
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-in-production-min-32-chars-secret")
+_DEFAULT_DEV_JWT_SECRET = "change-me-in-production-min-32-chars-secret"
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", _DEFAULT_DEV_JWT_SECRET)
+if os.getenv("RENDER", "").lower() == "true" and JWT_SECRET_KEY == _DEFAULT_DEV_JWT_SECRET:
+    raise RuntimeError("JWT_SECRET_KEY must be set via environment variables on Render.")
+
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24)))
 REMEMBER_ME_EXPIRE_MINUTES = int(os.getenv("REMEMBER_ME_EXPIRE_MINUTES", str(60 * 24 * 7)))
@@ -33,6 +49,9 @@ CORS_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+_render_external_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+if _render_external_url and _render_external_url not in CORS_ORIGINS:
+    CORS_ORIGINS.append(_render_external_url)
 
 UPLOAD_ROOT = Path(os.getenv("UPLOAD_DIR", str(PROJECT_ROOT / "uploads")))
 MEDIA_UPLOAD_DIR = UPLOAD_ROOT / "media"

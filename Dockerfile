@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PORT=8000 \
-    HF_HOME=/data/hf_cache
+    HF_HOME=/tmp/hf_cache
 
 WORKDIR /app
 
@@ -46,8 +46,8 @@ COPY main.py ./main.py
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 
-# Create runtime directories (mount persistent volumes here in production)
-RUN mkdir -p /app/chroma_db /app/uploads /app/downloads /data/hf_cache
+# Create runtime directories (ephemeral on Render Free; mount persistent volumes where available)
+RUN mkdir -p /app/chroma_db /app/uploads /app/downloads /tmp/hf_cache
 
 EXPOSE 8000
 

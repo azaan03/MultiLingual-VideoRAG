@@ -262,3 +262,12 @@ def test_frontend_static_files_served(client: TestClient):
     for path in ("/", "/css/styles.css", "/js/api.js", "/js/auth.js", "/js/dashboard.js", "/js/video.js", "/js/app.js"):
         res = client.get(path)
         assert res.status_code == 200, f"Failed to serve {path}: {res.status_code}"
+
+
+def test_database_url_normalization():
+    from app.config import normalize_database_url
+
+    assert normalize_database_url("postgres://u:p@host:5432/db") == "postgresql+psycopg2://u:p@host:5432/db"
+    assert normalize_database_url("postgresql://u:p@host:5432/db") == "postgresql+psycopg2://u:p@host:5432/db"
+    assert normalize_database_url("postgresql+psycopg2://u:p@host:5432/db") == "postgresql+psycopg2://u:p@host:5432/db"
+    assert normalize_database_url("sqlite:///./local_dev.db") == "sqlite:///./local_dev.db"
