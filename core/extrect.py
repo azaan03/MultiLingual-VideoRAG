@@ -8,11 +8,16 @@ load_dotenv()
 
 
 def get_llm():
-    return ChatGroq(
-        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
-        api_key=os.getenv("GROQ_API_KEY"),
-        temperature=0.2
-    )
+    models = dict.fromkeys([
+        os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-120b",
+    ])
+    llms = [
+        ChatGroq(model=m, api_key=os.getenv("GROQ_API_KEY"), temperature=0.2, max_retries=1)
+        for m in models
+    ]
+    return llms[0].with_fallbacks(llms[1:])
 
 
 def build_chain(system_prompt: str):
