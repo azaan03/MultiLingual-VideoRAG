@@ -1,10 +1,12 @@
-from dotenv import load_dotenv
-from langchain_groq import ChatGroq
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+"""Multilingual transcript summarization and title generation using Groq LLMs."""
 
 import os
+
+from dotenv import load_dotenv
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_groq import ChatGroq
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 load_dotenv()
 
@@ -21,6 +23,7 @@ SUPPORTED_LANGUAGES = [
 
 
 def get_llm():
+    """Create a Groq LLM with automatic fallbacks across free-tier models."""
     models = dict.fromkeys([
         os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
         "qwen/qwen3.8-27b",
@@ -34,6 +37,7 @@ def get_llm():
 
 
 def split_transcript(transcript: str) -> list:
+    """Split a long transcript into overlapping chunks for map-reduce summarization."""
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=3000,
         chunk_overlap=200
@@ -43,13 +47,14 @@ def split_transcript(transcript: str) -> list:
 
 
 def summarize(transcript: str, language: str = "English") -> str:
+    """Summarize a transcript into bullet points in the requested target language."""
     if not transcript or not transcript.strip():
         raise ValueError("Transcript cannot be empty.")
 
     target_language = (language or "English").strip() or "English"
     llm = get_llm()
 
-    # Map Prompt
+    # Map step: summarize each chunk individually
     map_prompt = ChatPromptTemplate.from_messages([
         ("system", "Summarize this portion of a meeting transcript concisely."),
         ("human", "{text}")
@@ -66,7 +71,7 @@ def summarize(transcript: str, language: str = "English") -> str:
 
     combined = "\n\n".join(chunk_summaries)
 
-    # Combined Prompt
+    # Reduce step: combine partial summaries in the target language
     combined_prompt = ChatPromptTemplate.from_messages([
         (
             "system",
@@ -83,6 +88,7 @@ def summarize(transcript: str, language: str = "English") -> str:
 
 
 def generate_title(transcript: str, language: str = "English") -> str:
+    """Generate a concise title (max 8 words) in the requested target language."""
     if not transcript or not transcript.strip():
         raise ValueError("Transcript cannot be empty.")
 

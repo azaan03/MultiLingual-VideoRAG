@@ -1,3 +1,5 @@
+"""Persistent ChromaDB vector store and multilingual Hugging Face embeddings."""
+
 from pathlib import Path
 
 import torch
@@ -6,6 +8,7 @@ from langchain_core.documents import Document
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+# Persistent ChromaDB directory and embedding configuration
 BASE_DIR = Path(__file__).resolve().parent.parent
 VECTOR_DB_DIR = BASE_DIR / "chroma_db"
 VECTOR_DB_DIR.mkdir(parents=True, exist_ok=True)
@@ -16,6 +19,7 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 def get_embeddings():
+    """Initialize the multilingual Hugging Face embedding model on GPU or CPU."""
     return HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL,
         model_kwargs={"device": DEVICE},
@@ -23,6 +27,7 @@ def get_embeddings():
 
 
 def build_vector_store(transcript: str):
+    """Split a transcript into chunks and persist embeddings into ChromaDB."""
     if not transcript or not transcript.strip():
         raise ValueError("Transcript cannot be empty.")
 
@@ -48,6 +53,7 @@ def build_vector_store(transcript: str):
 
 
 def load_vector_store():
+    """Load the existing persistent ChromaDB collection from disk."""
     return Chroma(
         collection_name=COLLECTION_NAME,
         embedding_function=get_embeddings(),
@@ -56,6 +62,7 @@ def load_vector_store():
 
 
 def get_retriever(k: int = 4):
+    """Return a similarity-search retriever over the stored transcript chunks."""
     vector_store = load_vector_store()
     return vector_store.as_retriever(
         search_type="similarity",

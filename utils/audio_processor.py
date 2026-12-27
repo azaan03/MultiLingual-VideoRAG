@@ -1,7 +1,7 @@
+"""Audio downloading, conversion to Whisper-ready WAV, and chunking utilities."""
 
 import os
 from pathlib import Path
-from urllib.parse import urlparse
 
 import yt_dlp
 
@@ -41,7 +41,7 @@ if os.path.isfile(os.path.join(FFMPEG_PATH, "ffprobe.exe")):
 # ---------------------------------------
 
 def download_audio_from_url(url: str) -> str:
-
+    """Download best available audio from a video URL as WAV using yt-dlp."""
     options = {
         "format": "bestaudio/best",
         "outtmpl": str(DOWNLOAD_DIR / "%(id)s.%(ext)s"),
@@ -77,7 +77,7 @@ def download_audio_from_url(url: str) -> str:
 # ---------------------------------------
 
 def convert_to_wav(input_path: str) -> str:
-
+    """Convert any local audio/video file to Mono 16kHz WAV for Whisper."""
     input_path = Path(input_path)
 
     if not input_path.is_file():
@@ -108,7 +108,7 @@ def chunk_audio(
     wav_path: str,
     chunk_length_min: int = 10
 ) -> list[str]:
-
+    """Split a WAV file into fixed-length chunks (in minutes)."""
     wav_path = Path(wav_path)
 
     if not wav_path.is_file():
@@ -146,7 +146,7 @@ def process_input(
     source: str,
     chunk_length_min: int = 10
 ) -> list[str]:
-
+    """Accept a URL or local file path, convert to 16kHz WAV, and split into chunks."""
     source = source.strip()
 
     if not source:

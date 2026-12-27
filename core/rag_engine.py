@@ -1,15 +1,20 @@
+"""Retrieval-Augmented Generation (RAG) engine for video transcript Q&A."""
+
 import os
+
 from dotenv import load_dotenv
-from langchain_groq import ChatGroq
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
+from langchain_groq import ChatGroq
+
 from core.vector_store import build_vector_store, get_retriever
 
 load_dotenv()
 
 
 def get_llm():
+    """Create a Groq LLM with automatic fallbacks across free-tier models."""
     models = dict.fromkeys([
         os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
         "qwen/qwen3.8-27b",
@@ -21,19 +26,20 @@ def get_llm():
     ]
     return llms[0].with_fallbacks(llms[1:])
 
+
 def format_docs(docs):
+    """Combine retrieved LangChain Document objects into a single context string."""
     return "\n\n".join([doc.page_content for doc in docs])
 
+
 def build_rag_chain(transcript: str):
+    """Store transcript embeddings in ChromaDB and build the LCEL RAG chain."""
     build_vector_store(transcript)
-
     retriever = get_retriever(k=4)
-
     llm = get_llm()
 
-    prompt = ChatPromptTemplate.from_messages(
-
-        [(
+    prompt = ChatPromptTemplate.from_messages([
+        (
             "system",
             """You are an expert meeting assistant. Answer the user's question 
 based ONLY on the meeting transcript context provided below.
@@ -47,26 +53,27 @@ Context from meeting transcript:
 {context}""",
         ),
         ("human", "{question}"),
-    ]
-    )
+    ])
 
-    #full LCEL Rag pipeline 
-
+    # Full LCEL RAG pipeline
     rag_chain = (
-
-        {"context" : retriever | format_docs,
-         "question": RunnablePassthrough()
-         }
-         |prompt|llm|StrOutputParser()
+        {
+            "context": retriever | format_docs,
+            "question": RunnablePassthrough(),
+        }
+        | prompt
+        | llm
+        | StrOutputParser()
     )
 
     return rag_chain
 
 
 def load_rag_chain():
+    """Build the LCEL RAG chain using the existing persisted ChromaDB vector store."""
     retriever = get_retriever(k=4)
-
     llm = get_llm()
+
     prompt = ChatPromptTemplate.from_messages([
         (
             "system",
@@ -97,8 +104,6 @@ Context from meeting transcript:
     return rag_chain
 
 
-def ask_question(rag_chain, question:str) -> str:
-    print(f"Question : {question}")
-    answer = rag_chain.invoke(question)
-    print(f"answer :{answer}")
-    return answer
+def ask_question(rag_chain, question: str) -> str:
+    """Invoke the RAG chain with a user question and return the grounded answer."""
+    return rag_chain.invoke(question)

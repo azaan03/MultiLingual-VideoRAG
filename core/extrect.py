@@ -1,13 +1,17 @@
-from dotenv import load_dotenv
-from langchain_groq import ChatGroq
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
+"""Extract action items, key decisions, and open questions from transcripts using Groq LLMs."""
+
 import os
+
+from dotenv import load_dotenv
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_groq import ChatGroq
 
 load_dotenv()
 
 
 def get_llm():
+    """Create a Groq LLM with automatic fallbacks across free-tier models."""
     models = dict.fromkeys([
         os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
         "qwen/qwen3.8-27b",
@@ -21,6 +25,7 @@ def get_llm():
 
 
 def build_chain(system_prompt: str):
+    """Build a prompt -> LLM -> string output chain for extraction tasks."""
     llm = get_llm()
 
     prompt = ChatPromptTemplate.from_messages([
@@ -34,7 +39,7 @@ def build_chain(system_prompt: str):
 
 
 def extract_action_items(transcript: str) -> str:
-
+    """Extract tasks, owners, and deadlines from the transcript."""
     chain = build_chain(
         "You are an expert meeting analyst. From the meeting transcript, "
         "extract all action items. For each provide:\n"
@@ -48,7 +53,7 @@ def extract_action_items(transcript: str) -> str:
 
 
 def extract_key_decisions(transcript: str) -> str:
-
+    """Extract key decisions made during the meeting or video."""
     chain = build_chain(
         "You are an expert meeting analyst. From the meeting transcript, "
         "extract all key decisions made. Format as a numbered list. "
@@ -59,7 +64,7 @@ def extract_key_decisions(transcript: str) -> str:
 
 
 def extract_questions(transcript: str) -> str:
-
+    """Extract unresolved questions and follow-up topics from the transcript."""
     chain = build_chain(
         "From the meeting transcript, extract all unresolved questions "
         "or topics needing follow-up. Format as a numbered list. "

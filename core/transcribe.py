@@ -1,13 +1,16 @@
+"""Audio transcription utilities powered by OpenAI Whisper."""
 
-import whisper
 import os
+import whisper
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
 
+# Cached Whisper model instance to avoid reloading on every chunk
 _model = None
 
 
 def model_load():
+    """Load and cache the configured Whisper model."""
     global _model
 
     if _model is None:
@@ -17,7 +20,7 @@ def model_load():
 
 
 def transcribe_chunk(chunk_path: str, translate: bool = False) -> str:
-
+    """Transcribe (or translate to English) a single audio chunk."""
     model = model_load()
 
     task = "translate" if translate else "transcribe"
@@ -35,7 +38,7 @@ def transcribe_all_chunks(
     chunk_paths: list[str],
     translate: bool = False
 ) -> str:
-
+    """Transcribe a list of audio chunks in order and combine them into one transcript."""
     transcriptions = ""
 
     for i, chunk in enumerate(chunk_paths):
