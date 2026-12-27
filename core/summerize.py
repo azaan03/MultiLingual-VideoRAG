@@ -22,6 +22,7 @@ SUPPORTED_LANGUAGES = [
 ]
 
 
+# Initialize the Groq LLM with automatic fallbacks if a model hits rate limits
 def get_llm():
     """Create a Groq LLM with automatic fallbacks across free-tier models."""
     models = dict.fromkeys([
@@ -36,6 +37,7 @@ def get_llm():
     return llms[0].with_fallbacks(llms[1:])
 
 
+# Split a long transcript into smaller overlapping text chunks
 def split_transcript(transcript: str) -> list:
     """Split a long transcript into overlapping chunks for map-reduce summarization."""
     splitter = RecursiveCharacterTextSplitter(
@@ -46,6 +48,7 @@ def split_transcript(transcript: str) -> list:
     return splitter.split_text(transcript)
 
 
+# Summarize the full transcript into bullet points in the chosen language
 def summarize(transcript: str, language: str = "English") -> str:
     """Summarize a transcript into bullet points in the requested target language."""
     if not transcript or not transcript.strip():
@@ -87,6 +90,7 @@ def summarize(transcript: str, language: str = "English") -> str:
     return combined_chain.invoke({"text": combined, "language": target_language})
 
 
+# Generate a short professional title (max 8 words) in the chosen language
 def generate_title(transcript: str, language: str = "English") -> str:
     """Generate a concise title (max 8 words) in the requested target language."""
     if not transcript or not transcript.strip():

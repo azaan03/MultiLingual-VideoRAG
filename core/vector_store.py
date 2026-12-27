@@ -18,6 +18,7 @@ EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
+# Load the free multilingual Hugging Face embedding model on GPU or CPU
 def get_embeddings():
     """Initialize the multilingual Hugging Face embedding model on GPU or CPU."""
     return HuggingFaceEmbeddings(
@@ -26,6 +27,7 @@ def get_embeddings():
     )
 
 
+# Split the transcript into chunks and save their embeddings in persistent ChromaDB
 def build_vector_store(transcript: str):
     """Split a transcript into chunks and persist embeddings into ChromaDB."""
     if not transcript or not transcript.strip():
@@ -52,6 +54,7 @@ def build_vector_store(transcript: str):
     return vector_store
 
 
+# Load the existing ChromaDB vector store from disk
 def load_vector_store():
     """Load the existing persistent ChromaDB collection from disk."""
     return Chroma(
@@ -61,6 +64,7 @@ def load_vector_store():
     )
 
 
+# Create a similarity-search retriever to fetch the top k relevant transcript chunks
 def get_retriever(k: int = 4):
     """Return a similarity-search retriever over the stored transcript chunks."""
     vector_store = load_vector_store()

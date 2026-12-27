@@ -13,6 +13,7 @@ from core.vector_store import build_vector_store, get_retriever
 load_dotenv()
 
 
+# Initialize the Groq LLM with automatic fallbacks if a model hits rate limits
 def get_llm():
     """Create a Groq LLM with automatic fallbacks across free-tier models."""
     models = dict.fromkeys([
@@ -27,11 +28,13 @@ def get_llm():
     return llms[0].with_fallbacks(llms[1:])
 
 
+# Join retrieved Document objects into one plain-text context string
 def format_docs(docs):
     """Combine retrieved LangChain Document objects into a single context string."""
     return "\n\n".join([doc.page_content for doc in docs])
 
 
+# Index the transcript into ChromaDB and build the full LCEL RAG chain
 def build_rag_chain(transcript: str):
     """Store transcript embeddings in ChromaDB and build the LCEL RAG chain."""
     build_vector_store(transcript)
@@ -69,6 +72,7 @@ Context from meeting transcript:
     return rag_chain
 
 
+# Load the existing ChromaDB store and build the LCEL RAG chain for querying
 def load_rag_chain():
     """Build the LCEL RAG chain using the existing persisted ChromaDB vector store."""
     retriever = get_retriever(k=4)
@@ -104,6 +108,7 @@ Context from meeting transcript:
     return rag_chain
 
 
+# Ask a question against the RAG chain and return the grounded answer
 def ask_question(rag_chain, question: str) -> str:
     """Invoke the RAG chain with a user question and return the grounded answer."""
     return rag_chain.invoke(question)

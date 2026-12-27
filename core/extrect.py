@@ -10,6 +10,7 @@ from langchain_groq import ChatGroq
 load_dotenv()
 
 
+# Initialize the Groq LLM with automatic fallbacks if a model hits rate limits
 def get_llm():
     """Create a Groq LLM with automatic fallbacks across free-tier models."""
     models = dict.fromkeys([
@@ -24,6 +25,7 @@ def get_llm():
     return llms[0].with_fallbacks(llms[1:])
 
 
+# Build a reusable LangChain prompt -> LLM -> string output chain
 def build_chain(system_prompt: str):
     """Build a prompt -> LLM -> string output chain for extraction tasks."""
     llm = get_llm()
@@ -38,6 +40,7 @@ def build_chain(system_prompt: str):
     return chain
 
 
+# Extract action items (task, owner, and deadline) from the transcript
 def extract_action_items(transcript: str) -> str:
     """Extract tasks, owners, and deadlines from the transcript."""
     chain = build_chain(
@@ -52,6 +55,7 @@ def extract_action_items(transcript: str) -> str:
     return chain.invoke({"text": transcript})
 
 
+# Extract all key decisions made in the transcript
 def extract_key_decisions(transcript: str) -> str:
     """Extract key decisions made during the meeting or video."""
     chain = build_chain(
@@ -63,6 +67,7 @@ def extract_key_decisions(transcript: str) -> str:
     return chain.invoke({"text": transcript})
 
 
+# Extract unresolved questions and follow-up topics from the transcript
 def extract_questions(transcript: str) -> str:
     """Extract unresolved questions and follow-up topics from the transcript."""
     chain = build_chain(

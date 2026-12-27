@@ -21,12 +21,14 @@ CHUNK_LENGTH_MIN = 10
 TRANSLATE_TO_ENGLISH = False
 
 
+# Configure UTF-8 console output so multilingual text displays cleanly on Windows
 def configure_console() -> None:
     """Ensure UTF-8 output on Windows consoles for multilingual text."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
+# Ask the user for a YouTube URL, local media file path, or 'load' for existing ChromaDB
 def prompt_source() -> str:
     """Prompt the user for a YouTube URL, local media file path, or 'load'."""
     print("Enter a YouTube URL or local audio/video file path.")
@@ -45,6 +47,7 @@ def prompt_source() -> str:
         print(f"File not found: {source}. Please enter a valid URL or file path.")
 
 
+# Ask the user which language to generate the title and summary in
 def prompt_language() -> str:
     """Prompt the user for a summary language, defaulting to English."""
     print(f"\nSupported languages: {', '.join(SUPPORTED_LANGUAGES)}")
@@ -52,6 +55,7 @@ def prompt_language() -> str:
     return choice or DEFAULT_LANGUAGE
 
 
+# Run an interactive Q&A loop so the user can ask multiple questions about the video
 def run_qa_loop(rag_chain) -> None:
     """Interactively ask multiple questions against the built/loaded RAG chain."""
     print("\n=== 6. Interactive RAG Q&A ===")
@@ -79,6 +83,7 @@ def run_qa_loop(rag_chain) -> None:
             print(f"\nError answering question: {exc}\n")
 
 
+# Execute the full pipeline: audio -> transcription -> summary -> extraction -> RAG Q&A
 def run_end_to_end(source: str, language: str = DEFAULT_LANGUAGE) -> None:
     """Run the full video processing, transcription, summarization, extraction, and RAG workflow."""
     print(f"\n=== 1. Processing Media: {source} ===")
@@ -112,6 +117,7 @@ def run_end_to_end(source: str, language: str = DEFAULT_LANGUAGE) -> None:
     run_qa_loop(rag_chain)
 
 
+# Main CLI/interactive entry point with graceful error handling
 def main() -> None:
     configure_console()
 

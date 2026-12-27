@@ -40,6 +40,7 @@ if os.path.isfile(os.path.join(FFMPEG_PATH, "ffprobe.exe")):
 # 2. Function 1: Download from URL
 # ---------------------------------------
 
+# Download audio from a YouTube/video URL and extract it as a WAV file
 def download_audio_from_url(url: str) -> str:
     """Download best available audio from a video URL as WAV using yt-dlp."""
     options = {
@@ -76,6 +77,7 @@ def download_audio_from_url(url: str) -> str:
 # 3. Function 2: Convert Audio
 # ---------------------------------------
 
+# Convert a local audio/video file to Mono 16kHz WAV format for Whisper
 def convert_to_wav(input_path: str) -> str:
     """Convert any local audio/video file to Mono 16kHz WAV for Whisper."""
     input_path = Path(input_path)
@@ -104,6 +106,7 @@ def convert_to_wav(input_path: str) -> str:
 # 4. Function 3: Split Audio into Chunks
 # ---------------------------------------
 
+# Split a WAV audio file into fixed-length chunks (in minutes)
 def chunk_audio(
     wav_path: str,
     chunk_length_min: int = 10
@@ -142,6 +145,7 @@ def chunk_audio(
 # 5. Combined Function for Whisper
 # ---------------------------------------
 
+# Process a URL or local media file into Whisper-ready audio chunks
 def process_input(
     source: str,
     chunk_length_min: int = 10

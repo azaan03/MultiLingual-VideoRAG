@@ -9,6 +9,7 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
 _model = None
 
 
+# Load and cache the Whisper model so it is only initialized once
 def model_load():
     """Load and cache the configured Whisper model."""
     global _model
@@ -19,6 +20,7 @@ def model_load():
     return _model
 
 
+# Transcribe a single audio chunk (or translate it into English)
 def transcribe_chunk(chunk_path: str, translate: bool = False) -> str:
     """Transcribe (or translate to English) a single audio chunk."""
     model = model_load()
@@ -34,6 +36,7 @@ def transcribe_chunk(chunk_path: str, translate: bool = False) -> str:
     return result["text"]
 
 
+# Transcribe every audio chunk in order and join the text into one full transcript
 def transcribe_all_chunks(
     chunk_paths: list[str],
     translate: bool = False
