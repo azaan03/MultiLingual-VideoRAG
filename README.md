@@ -37,7 +37,8 @@ multilingual-video-rag/
 │       ├── video.js       # Video Results + Multilingual RAG Chatbot
 │       └── app.js         # Root React app, sidebar layout & hash routing
 ├── uploads/               # User-isolated uploaded media & transcript text files
-└── chroma_db/             # Persistent ChromaDB vector collections (isolated per user & video)
+├── chroma_db/             # Persistent ChromaDB vector collections (isolated per user & video)
+└── .env.example           # Deployment environment variable template
 ```
 
 ---
@@ -56,15 +57,17 @@ multilingual-video-rag/
 
 ### 1. Configure Environment Variables
 
-Create or edit `.env` in the project root with:
+Copy `.env.example` to `.env` and fill in your real values:
 
-```env
-GROQ_API_KEY="your-groq-api-key"
-GROQ_MODEL="openai/gpt-oss-20b"
-WHISPER_MODEL="base"
-DATABASE_URL="postgresql+psycopg2://postgres:your-password@localhost:5432/multilingual_video_rag"
-JWT_SECRET_KEY="replace-with-a-strong-random-32-char-secret-key"
+```powershell
+Copy-Item .env.example .env
 ```
+
+Required values:
+- `GROQ_API_KEY` — your Groq API key
+- `DATABASE_URL` — PostgreSQL URL in production (or `sqlite:///./local_dev.db` for local dev)
+- `JWT_SECRET_KEY` — strong random 32+ character string
+- `CORS_ORIGINS` — your frontend/server domain in production
 
 ### 2. Create PostgreSQL Database & Run Alembic Migrations
 

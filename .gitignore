@@ -1,43 +1,57 @@
-# Environment variables
+# Environment variables (keep real secrets out of Git)
 .env
 .env.*
 !.env.example
 
-# Python
+# Python bytecode, caches & packaging
 __pycache__/
 *.py[cod]
 *.pyo
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
 
-# Virtual environment
+# Virtual environments
 venv/
 .venv/
 env/
 
-# IDE
-.vscode/
-.idea/
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
 
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
-*.log
-
-# Downloaded / generated audio & video files
+# Runtime data (persistent volumes in production)
+chroma_db/
+uploads/
 downloads/
 downloades/
+
+# Media files
 *.wav
 *.mp3
 *.mp4
 *.m4a
 *.webm
+*.mkv
+*.mov
+*.avi
+*.ogg
+*.flac
 
-# Persistent ChromaDB vector store
-chroma_db/
+# Logs
+*.log
 
-# Backend uploads & transcripts
-uploads/
-
-# Local SQLite dev database
-*.db
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
