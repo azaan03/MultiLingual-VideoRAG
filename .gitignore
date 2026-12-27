@@ -32,3 +32,6 @@ downloades/
 *.mp4
 *.m4a
 *.webm
+
+# Persistent ChromaDB vector store
+chroma_db/
