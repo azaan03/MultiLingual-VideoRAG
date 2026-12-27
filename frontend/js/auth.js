@@ -101,7 +101,6 @@ window.VoxPages.AuthPage = function AuthPage({ mode, onAuth, navigate }) {
                   id="auth-name"
                   type="text"
                   className="input"
-                  placeholder="Azaan Farooqi"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
