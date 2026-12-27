@@ -2,6 +2,7 @@
 
 import os
 import re
+import time
 
 from dotenv import load_dotenv
 from langchain_core.documents import Document
@@ -171,10 +172,28 @@ def load_rag_chain(
     return rag_chain
 
 
+def _invoke_with_retry(chain, payload, max_attempts: int = 3, max_wait: float = 25.0):
+    """Retry briefly when all fallback Groq models hit a transient 429 TPM window."""
+    for attempt in range(max_attempts):
+        try:
+            return chain.invoke(payload)
+        except Exception as exc:
+            msg = str(exc)
+            is_rate_limit = "429" in msg or "rate limit" in msg.lower()
+            if not is_rate_limit or attempt == max_attempts - 1:
+                raise
+            match = re.search(r"try again in\s+(?:(\d+)m)?(\d+(?:\.\d+)?)s", msg, re.IGNORECASE)
+            if match:
+                wait_sec = min(max_wait, max(2.0, int(match.group(1) or 0) * 60.0 + float(match.group(2)) + 1.0))
+            else:
+                wait_sec = min(max_wait, 8.0 * (attempt + 1))
+            time.sleep(wait_sec)
+
+
 # Ask a question against the RAG chain and return the grounded answer
 def ask_question(rag_chain, question: str) -> str:
     """Invoke the RAG chain with a user question and return the grounded answer."""
-    return rag_chain.invoke(question)
+    return _invoke_with_retry(rag_chain, question)
 
 
 # Check if text is already plain English (skips unnecessary translation API calls)
@@ -210,10 +229,10 @@ def translate_to_english(text: str, source_language: str | None = None) -> str:
 
     # Chunk long texts (like full transcripts) so each call stays within Groq token limits
     if len(cleaned) <= 6000:
-        return chain.invoke({"text": cleaned}).strip()
+        return _invoke_with_retry(chain, {"text": cleaned}).strip()
 
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
     splitter = RecursiveCharacterTextSplitter(chunk_size=5500, chunk_overlap=0)
-    parts = [chain.invoke({"text": part}).strip() for part in splitter.split_text(cleaned)]
+    parts = [_invoke_with_retry(chain, {"text": part}).strip() for part in splitter.split_text(cleaned)]
     return "\n\n".join(parts)

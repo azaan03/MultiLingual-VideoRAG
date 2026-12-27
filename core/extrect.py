@@ -1,30 +1,82 @@
 """Extract action items, key decisions, and open questions from transcripts using Groq LLMs."""
 
 import os
+import re
+import time
 
 from dotenv import load_dotenv
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 from langchain_groq import ChatGroq
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 load_dotenv()
 
-MAX_SINGLE_PASS_CHARS = 6000
-EXTRACT_CHUNK_SIZE = 5000
+MAX_SINGLE_PASS_TOKENS = 3600
+TARGET_CHUNK_TOKENS = 3200
 EXTRACT_CHUNK_OVERLAP = 200
+
+
+def _estimate_tokens(text: str) -> int:
+    """Estimate token count conservatively (ASCII ~4 chars/tok, non-ASCII ~1.5 chars/tok)."""
+    if not text:
+        return 0
+    ascii_chars = sum(1 for ch in text if ord(ch) < 128)
+    non_ascii_chars = len(text) - ascii_chars
+    return int(ascii_chars / 4.0 + non_ascii_chars / 1.5) + 1
+
+
+def _safe_chunk_chars(text: str, target_tokens: int = TARGET_CHUNK_TOKENS) -> int:
+    """Compute a character chunk size that stays safely below Groq's 8,000 TPM limit."""
+    est = max(1, _estimate_tokens(text))
+    chars_per_token = len(text) / est
+    return max(3000, min(14000, int(target_tokens * chars_per_token)))
+
+
+def _require_non_empty_msg(msg):
+    """Force fallback to the next Groq model if a reasoning model emits empty content."""
+    if not getattr(msg, "content", "").strip():
+        raise ValueError("LLM returned empty content")
+    return msg
+
+
+def _parse_retry_wait(err_msg: str, default_wait: float) -> float:
+    """Extract Groq's suggested wait time from a 429 error message (e.g. 'try again in 14.2s')."""
+    match = re.search(r"try again in\s+(?:(\d+)m)?(\d+(?:\.\d+)?)s", err_msg, re.IGNORECASE)
+    if match:
+        minutes = int(match.group(1) or 0)
+        seconds = float(match.group(2))
+        return min(65.0, max(2.0, minutes * 60.0 + seconds + 1.5))
+    return min(65.0, default_wait)
+
+
+def _invoke_with_retry(chain, payload, max_attempts: int = 4):
+    """Retry cleanly when all fallback Groq models temporarily hit per-minute TPM limits."""
+    for attempt in range(max_attempts):
+        try:
+            return chain.invoke(payload)
+        except Exception as exc:
+            msg = str(exc)
+            is_rate_limit = "429" in msg or "rate limit" in msg.lower()
+            if not is_rate_limit or attempt == max_attempts - 1:
+                raise
+            wait_sec = _parse_retry_wait(msg, default_wait=12.0 * (attempt + 1))
+            print(f"[Groq TPM] Rate limit across models; waiting {wait_sec:.1f}s before retry {attempt + 1}/{max_attempts - 1}...")
+            time.sleep(wait_sec)
 
 
 # Initialize the Groq LLM with automatic fallbacks if a model hits rate limits
 def get_llm():
-    """Create a Groq LLM with automatic fallbacks across free-tier models."""
+    """Create a Groq LLM with automatic instant fallbacks across free-tier models."""
     models = dict.fromkeys([
         os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
         "qwen/qwen3.8-27b",
         "openai/gpt-oss-120b",
     ])
+    guard = RunnableLambda(_require_non_empty_msg)
     llms = [
-        ChatGroq(model=m, api_key=os.getenv("GROQ_API_KEY"), temperature=0.2, max_retries=1)
+        ChatGroq(model=m, api_key=os.getenv("GROQ_API_KEY"), temperature=0.2, max_retries=0) | guard
         for m in models
     ]
     return llms[0].with_fallbacks(llms[1:])
@@ -47,34 +99,41 @@ def build_chain(system_prompt: str):
 
 # Safely run an extraction chain on arbitrarily long transcripts within Groq TPM limits
 def _invoke_with_chunking(chain, transcript: str, merge_system_prompt: str) -> str:
-    """Invoke directly for short transcripts, or map-reduce in safe chunks for long ones."""
+    """Invoke directly when within token budget, or map-reduce in safe chunks for long transcripts."""
     text = (transcript or "").strip()
-    if len(text) <= MAX_SINGLE_PASS_CHARS:
-        return chain.invoke({"text": text})
+    if _estimate_tokens(text) <= MAX_SINGLE_PASS_TOKENS:
+        return _invoke_with_retry(chain, {"text": text})
 
+    chunk_chars = _safe_chunk_chars(text, TARGET_CHUNK_TOKENS)
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=EXTRACT_CHUNK_SIZE,
+        chunk_size=chunk_chars,
         chunk_overlap=EXTRACT_CHUNK_OVERLAP,
     )
     chunks = splitter.split_text(text)
-    partials = [chain.invoke({"text": chunk}) for chunk in chunks]
+    partials = [_invoke_with_retry(chain, {"text": chunk}) for chunk in chunks]
     combined = "\n\n".join(partials)
 
     merge_chain = build_chain(merge_system_prompt)
     for _ in range(3):
-        if len(combined) <= MAX_SINGLE_PASS_CHARS:
+        if _estimate_tokens(combined) <= MAX_SINGLE_PASS_TOKENS:
             break
+        merge_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=_safe_chunk_chars(combined, TARGET_CHUNK_TOKENS),
+            chunk_overlap=EXTRACT_CHUNK_OVERLAP,
+        )
         reduced = [
-            merge_chain.invoke({"text": part})
-            for part in splitter.split_text(combined)
+            _invoke_with_retry(merge_chain, {"text": part})
+            for part in merge_splitter.split_text(combined)
         ]
         next_combined = "\n\n".join(reduced)
         if len(next_combined) >= len(combined):
-            combined = next_combined[:MAX_SINGLE_PASS_CHARS]
+            combined = next_combined[:_safe_chunk_chars(next_combined, MAX_SINGLE_PASS_TOKENS)]
             break
         combined = next_combined
 
-    return merge_chain.invoke({"text": combined[:MAX_SINGLE_PASS_CHARS]})
+    if _estimate_tokens(combined) > MAX_SINGLE_PASS_TOKENS:
+        combined = combined[:_safe_chunk_chars(combined, MAX_SINGLE_PASS_TOKENS)]
+    return _invoke_with_retry(merge_chain, {"text": combined})
 
 
 # Extract action items (task, owner, and deadline) from the transcript
