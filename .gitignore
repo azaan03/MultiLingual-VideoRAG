@@ -35,3 +35,9 @@ downloades/
 
 # Persistent ChromaDB vector store
 chroma_db/
+
+# Backend uploads & transcripts
+uploads/
+
+# Local SQLite dev database
+*.db

@@ -41,39 +41,45 @@ def build_chain(system_prompt: str):
 
 
 # Extract action items (task, owner, and deadline) from the transcript
-def extract_action_items(transcript: str) -> str:
+def extract_action_items(transcript: str, language: str = "English") -> str:
     """Extract tasks, owners, and deadlines from the transcript."""
+    target_language = (language or "English").strip() or "English"
     chain = build_chain(
         "You are an expert meeting analyst. From the meeting transcript, "
         "extract all action items. For each provide:\n"
         "- Task description\n"
         "- Owner (who is responsible)\n"
         "- Deadline (if mentioned, else write 'Not specified')\n\n"
-        "Format as a numbered list. If none found say 'No action items found.'"
+        "Format as a numbered list. If none found say 'No action items found.'\n"
+        f"Write the entire response strictly in {target_language}."
     )
 
     return chain.invoke({"text": transcript})
 
 
 # Extract all key decisions made in the transcript
-def extract_key_decisions(transcript: str) -> str:
+def extract_key_decisions(transcript: str, language: str = "English") -> str:
     """Extract key decisions made during the meeting or video."""
+    target_language = (language or "English").strip() or "English"
     chain = build_chain(
         "You are an expert meeting analyst. From the meeting transcript, "
         "extract all key decisions made. Format as a numbered list. "
-        "If none found say 'No key decisions found.'"
+        "If none found say 'No key decisions found.'\n"
+        f"Write the entire response strictly in {target_language}."
     )
 
     return chain.invoke({"text": transcript})
 
 
 # Extract unresolved questions and follow-up topics from the transcript
-def extract_questions(transcript: str) -> str:
+def extract_questions(transcript: str, language: str = "English") -> str:
     """Extract unresolved questions and follow-up topics from the transcript."""
+    target_language = (language or "English").strip() or "English"
     chain = build_chain(
         "From the meeting transcript, extract all unresolved questions "
         "or topics needing follow-up. Format as a numbered list. "
-        "If none found say 'No open questions found.'"
+        "If none found say 'No open questions found.'\n"
+        f"Write the entire response strictly in {target_language}."
     )
 
     return chain.invoke({"text": transcript})

@@ -1,9 +1,15 @@
 """Audio transcription utilities powered by OpenAI Whisper."""
 
 import os
+
+from dotenv import load_dotenv
+from groq import Groq
 import whisper
 
+load_dotenv()
+
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
+GROQ_WHISPER_MODEL = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
 
 # Cached Whisper model instance to avoid reloading on every chunk
 _model = None
@@ -22,7 +28,20 @@ def model_load():
 
 # Transcribe a single audio chunk (or translate it into English)
 def transcribe_chunk(chunk_path: str, translate: bool = False) -> str:
-    """Transcribe (or translate to English) a single audio chunk."""
+    """Transcribe (or translate to English) a single audio chunk using Groq Whisper with local fallback."""
+    api_key = os.getenv("GROQ_API_KEY")
+    if api_key and os.path.getsize(chunk_path) <= 24 * 1024 * 1024:
+        try:
+            client = Groq(api_key=api_key)
+            with open(chunk_path, "rb") as audio_file:
+                if translate:
+                    resp = client.audio.translations.create(file=audio_file, model="whisper-large-v3")
+                else:
+                    resp = client.audio.transcriptions.create(file=audio_file, model=GROQ_WHISPER_MODEL)
+            return resp.text
+        except Exception as exc:
+            print(f"Groq Whisper failed ({exc}); falling back to local Whisper...")
+
     model = model_load()
 
     task = "translate" if translate else "transcribe"

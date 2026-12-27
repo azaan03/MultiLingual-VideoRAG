@@ -11,21 +11,30 @@ from core.extrect import (
     extract_questions,
 )
 from core.rag_engine import ask_question, build_rag_chain, load_rag_chain
+from core.vector_store import COLLECTION_NAME
 
 
 # Run the full pipeline on a video URL or local file and return all results
-def run_pipeline(source: str, language: str = "English") -> dict:
+def run_pipeline(
+    source: str,
+    language: str = "English",
+    collection_name: str = COLLECTION_NAME,
+) -> dict:
     chunks = process_input(source)
     transcript = transcribe_all_chunks(chunks)
 
     title = generate_title(transcript, language=language)
     summary = summarize(transcript, language=language)
 
-    action_items = extract_action_items(transcript)
-    key_decisions = extract_key_decisions(transcript)
-    open_questions = extract_questions(transcript)
+    action_items = extract_action_items(transcript, language=language)
+    key_decisions = extract_key_decisions(transcript, language=language)
+    open_questions = extract_questions(transcript, language=language)
 
-    rag_chain = build_rag_chain(transcript)
+    rag_chain = build_rag_chain(
+        transcript,
+        collection_name=collection_name,
+        language=language,
+    )
 
     return {
         "title": title,
@@ -39,9 +48,14 @@ def run_pipeline(source: str, language: str = "English") -> dict:
 
 
 # Ask a question about the processed video using the RAG chain
-def query_video(question: str, rag_chain=None) -> str:
+def query_video(
+    question: str,
+    rag_chain=None,
+    collection_name: str = COLLECTION_NAME,
+    language: str = "English",
+) -> str:
     if rag_chain is None:
-        rag_chain = load_rag_chain()
+        rag_chain = load_rag_chain(collection_name=collection_name, language=language)
     return ask_question(rag_chain, question)
 
 
