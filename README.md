@@ -105,3 +105,31 @@ Set-Location backend
 ```powershell
 .\.venv\Scripts\python.exe -m pytest backend\tests\test_api.py -v
 ```
+
+---
+
+## Docker Deployment
+
+### Option 1: Docker Compose (App + PostgreSQL)
+
+Ensure `.env` has `GROQ_API_KEY` and `JWT_SECRET_KEY`, then run:
+
+```bash
+docker compose up --build -d
+```
+
+This starts PostgreSQL 16, runs `alembic upgrade head` automatically, mounts persistent volumes for Postgres, ChromaDB, uploads, and Hugging Face model cache, and serves the app at `http://localhost:8000`.
+
+### Option 2: Single Container (Render / Railway / Fly.io / VPS)
+
+```bash
+docker build -t multilingual-video-rag .
+docker run -p 8000:8000 \
+  -e GROQ_API_KEY="your-key" \
+  -e DATABASE_URL="postgresql+psycopg2://user:pass@host:5432/dbname" \
+  -e JWT_SECRET_KEY="your-strong-32-char-secret" \
+  -e CORS_ORIGINS="https://your-domain.com" \
+  -v chroma_data:/app/chroma_db \
+  -v uploads_data:/app/uploads \
+  multilingual-video-rag
+```

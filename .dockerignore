@@ -1,0 +1,42 @@
+# Git & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets & local configs (NEVER bake .env into Docker images)
+.env
+.env.*
+
+# Virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local databases & runtime data
+*.db
+*.sqlite
+*.sqlite3
+*.log
+chroma_db/
+uploads/
+downloads/
+downloades/
+*.wav
+*.mp3
+*.mp4
+*.m4a
+*.webm
+
+# Dev-only scripts & tests
+test.py
+backend/tests/
+README.md
