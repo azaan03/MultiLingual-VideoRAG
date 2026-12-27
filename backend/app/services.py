@@ -1,25 +1,38 @@
 """Auth, video upload/processing, transcript storage, and isolated RAG chat services."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import hashlib
 from pathlib import Path
 import re
+import secrets
+import smtplib
 import time
 from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app import database
 from app.config import (
     ALLOWED_MEDIA_EXTENSIONS,
+    FRONTEND_URL,
     MAX_UPLOAD_SIZE_BYTES,
     MAX_UPLOAD_SIZE_MB,
     MEDIA_UPLOAD_DIR,
+    OTP_EXPIRE_MINUTES,
+    RESET_TOKEN_EXPIRE_MINUTES,
+    SMTP_FROM,
+    SMTP_HOST,
+    SMTP_PASSWORD,
+    SMTP_PORT,
+    SMTP_USER,
     TRANSCRIPT_DIR,
 )
-from app.database import ChatMessage, RevokedToken, User, Video
+from app.database import ChatMessage, EmailOTP, PasswordResetToken, RevokedToken, User, Video
 from app.security import (
     create_access_token,
     decode_access_token,
@@ -66,13 +79,116 @@ def get_job_timing(video: Video) -> tuple[int, int]:
     return elapsed, est
 
 
-# --- Auth Services ---
-def register_user(db: Session, name: str, email: str, password: str) -> tuple[User, str, datetime]:
-    normalized = email.strip().lower()
-    if db.query(User).filter(User.email == normalized).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+# --- Email & Auth Services ---
+def _hash_secret_code(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
-    user = User(name=name.strip(), email=normalized, hashed_password=hash_password(password))
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def send_email(to_email: str, subject: str, text_body: str, html_body: str | None = None) -> None:
+    if not SMTP_HOST or not SMTP_USER or not SMTP_PASSWORD:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email service is not configured on the server (set SMTP_HOST, SMTP_USER, SMTP_PASSWORD).",
+        )
+
+    msg = EmailMessage()
+    msg["From"] = SMTP_FROM or SMTP_USER
+    msg["To"] = to_email
+    msg["Subject"] = subject
+    msg.set_content(text_body)
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
+
+    try:
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+                server.ehlo()
+                server.starttls()
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.send_message(msg)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to send email: {exc}",
+        )
+
+
+def send_registration_otp(db: Session, name: str, username: str, email: str) -> None:
+    norm_email = email.strip().lower()
+    norm_username = username.strip().lower()
+
+    if db.query(User).filter(User.email == norm_email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+    if db.query(User).filter(User.username == norm_username).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This username is already taken.")
+
+    # Invalidate previous unused OTPs for this email
+    db.query(EmailOTP).filter(EmailOTP.email == norm_email, EmailOTP.used.is_(False)).update({"used": True})
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRE_MINUTES)
+    db.add(EmailOTP(email=norm_email, code_hash=_hash_secret_code(code), expires_at=expires_at))
+    db.commit()
+
+    subject = "Multilingual AI — Verify Your Email (OTP)"
+    text = (
+        f"Hi {name.strip()},\n\n"
+        f"Your verification code for Multilingual AI is: {code}\n\n"
+        f"This code expires in {OTP_EXPIRE_MINUTES} minutes. If you did not request this, ignore this email."
+    )
+    html = (
+        f"<p>Hi <strong>{name.strip()}</strong>,</p>"
+        f"<p>Use the verification code below to complete your account registration:</p>"
+        f"<div style='font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 20px;"
+        f"background:#f0ece2;color:#2f5d46;border-radius:10px;display:inline-block;'>{code}</div>"
+        f"<p style='color:#666;margin-top:14px;'>This code expires in {OTP_EXPIRE_MINUTES} minutes.</p>"
+    )
+    send_email(norm_email, subject, text, html)
+
+
+def register_user(db: Session, name: str, username: str, email: str, password: str, otp: str) -> tuple[User, str, datetime]:
+    norm_email = email.strip().lower()
+    norm_username = username.strip().lower()
+
+    if db.query(User).filter(User.email == norm_email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+    if db.query(User).filter(User.username == norm_username).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This username is already taken.")
+
+    otp_record = (
+        db.query(EmailOTP)
+        .filter(EmailOTP.email == norm_email, EmailOTP.used.is_(False))
+        .order_by(EmailOTP.created_at.desc())
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if not otp_record or _as_utc(otp_record.expires_at) < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OTP expired or not found. Please request a new OTP.")
+    if otp_record.attempts >= 5:
+        otp_record.used = True
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Too many failed OTP attempts. Please request a new OTP.")
+
+    if not secrets.compare_digest(otp_record.code_hash, _hash_secret_code(otp.strip())):
+        otp_record.attempts += 1
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP code.")
+
+    otp_record.used = True
+    user = User(
+        name=name.strip(),
+        username=norm_username,
+        email=norm_email,
+        hashed_password=hash_password(password),
+    )
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -80,12 +196,71 @@ def register_user(db: Session, name: str, email: str, password: str) -> tuple[Us
     return user, token, expires_at
 
 
-def authenticate_user(db: Session, email: str, password: str, remember_me: bool = False) -> tuple[User, str, datetime]:
-    user = db.query(User).filter(User.email == email.strip().lower()).first()
+def authenticate_user(db: Session, username: str, password: str, remember_me: bool = False) -> tuple[User, str, datetime]:
+    identifier = username.strip().lower()
+    user = db.query(User).filter(or_(User.username == identifier, User.email == identifier)).first()
     if not user or not verify_password(password, user.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password.")
     token, expires_at = create_access_token(user.id, remember_me=remember_me)
     return user, token, expires_at
+
+
+def request_password_reset(db: Session, email: str) -> None:
+    norm_email = email.strip().lower()
+    user = db.query(User).filter(User.email == norm_email).first()
+    if not user:
+        return  # Always return generic success to avoid email enumeration
+
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True})
+
+    raw_token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_EXPIRE_MINUTES)
+    db.add(PasswordResetToken(user_id=user.id, token_hash=_hash_secret_code(raw_token), expires_at=expires_at))
+    db.commit()
+
+    reset_link = f"{FRONTEND_URL}/#/reset-password?token={raw_token}"
+    subject = "Multilingual AI — Password Reset Link"
+    text = (
+        f"Hi {user.name},\n\n"
+        f"Click the link below to reset your password (valid for {RESET_TOKEN_EXPIRE_MINUTES} minutes):\n"
+        f"{reset_link}\n\n"
+        f"If you did not request a password reset, you can safely ignore this email."
+    )
+    html = (
+        f"<p>Hi <strong>{user.name}</strong>,</p>"
+        f"<p>Click the button below to reset your Multilingual AI password:</p>"
+        f"<p><a href='{reset_link}' style='display:inline-block;padding:12px 22px;background:#2f5d46;"
+        f"color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;'>Reset Password</a></p>"
+        f"<p style='font-size:13px;color:#666;'>Or copy this link: {reset_link}</p>"
+        f"<p style='font-size:12px;color:#888;'>This link expires in {RESET_TOKEN_EXPIRE_MINUTES} minutes.</p>"
+    )
+    send_email(user.email, subject, text, html)
+
+
+def reset_user_password(db: Session, token: str, new_password: str) -> None:
+    token_hash = _hash_secret_code(token.strip())
+    record = (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == token_hash, PasswordResetToken.used.is_(False))
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if not record or _as_utc(record.expires_at) < now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset link is invalid or has expired.",
+        )
+
+    user = db.query(User).filter(User.id == record.user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User account not found.")
+
+    user.hashed_password = hash_password(new_password)
+    record.used = True
+    db.commit()
 
 
 def revoke_token(db: Session, token: str) -> None:

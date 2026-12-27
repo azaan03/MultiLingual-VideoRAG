@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -44,8 +45,29 @@ def auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def register_and_login(client: TestClient, name: str, email: str, password: str = "StrongPass123!") -> str:
-    res = client.post("/api/auth/register", json={"name": name, "email": email, "password": password})
+def register_and_login(
+    client: TestClient,
+    name: str,
+    email: str,
+    username: str | None = None,
+    password: str = "StrongPass123!",
+) -> str:
+    uname = username or email.split("@")[0].replace(".", "_")
+    sent_code = {}
+
+    def capture_email(to_email, subject, text_body, html_body=None):
+        m = re.search(r"\b(\d{6})\b", text_body)
+        if m:
+            sent_code["otp"] = m.group(1)
+
+    with patch.object(video_service, "send_email", side_effect=capture_email):
+        otp_res = client.post("/api/auth/send-otp", json={"name": name, "username": uname, "email": email})
+        assert otp_res.status_code == 200, otp_res.text
+
+    res = client.post(
+        "/api/auth/register",
+        json={"name": name, "username": uname, "email": email, "password": password, "otp": sent_code["otp"]},
+    )
     assert res.status_code == 201, res.text
     return res.json()["access_token"]
 
@@ -62,33 +84,97 @@ def wait_for_status(client: TestClient, token: str, video_id: int, target: set[s
     raise AssertionError(f"Video {video_id} did not reach {target} in time")
 
 
-def test_auth_register_login_logout_and_revocation(client: TestClient):
-    token = register_and_login(client, "Azaan", "azaan@example.com")
+def test_auth_otp_register_username_login_logout_and_password_reset(client: TestClient):
+    captured = {}
 
-    me_res = client.get("/api/auth/me", headers=auth_headers(token))
-    assert me_res.status_code == 200
-    assert me_res.json()["email"] == "azaan@example.com"
+    def fake_send_email(to_email, subject, text_body, html_body=None):
+        captured["to"] = to_email
+        captured["subject"] = subject
+        captured["text"] = text_body
 
-    # Duplicate email rejected
-    dup = client.post(
-        "/api/auth/register",
-        json={"name": "Azaan 2", "email": "azaan@example.com", "password": "StrongPass123!"},
-    )
-    assert dup.status_code == 409
+    with patch.object(video_service, "send_email", side_effect=fake_send_email):
+        # 1. Request signup OTP before creating account
+        otp_res = client.post(
+            "/api/auth/send-otp",
+            json={"name": "Azaan", "username": "azaan_dev", "email": "azaan@example.com"},
+        )
+        assert otp_res.status_code == 200
+        otp_code = re.search(r"\b(\d{6})\b", captured["text"]).group(1)
 
-    # Login succeeds
-    login_res = client.post(
-        "/api/auth/login",
-        json={"email": "azaan@example.com", "password": "StrongPass123!", "remember_me": True},
-    )
-    assert login_res.status_code == 200
-    login_token = login_res.json()["access_token"]
+        # Wrong OTP rejected (account not created)
+        bad_otp = client.post(
+            "/api/auth/register",
+            json={
+                "name": "Azaan",
+                "username": "azaan_dev",
+                "email": "azaan@example.com",
+                "password": "StrongPass123!",
+                "otp": "000000" if otp_code != "000000" else "111111",
+            },
+        )
+        assert bad_otp.status_code == 400
 
-    # Logout revokes token
-    out = client.post("/api/auth/logout", headers=auth_headers(login_token))
-    assert out.status_code == 200
-    after_logout = client.get("/api/auth/me", headers=auth_headers(login_token))
-    assert after_logout.status_code == 401
+        # Valid OTP creates account
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "name": "Azaan",
+                "username": "azaan_dev",
+                "email": "azaan@example.com",
+                "password": "StrongPass123!",
+                "otp": otp_code,
+            },
+        )
+        assert reg.status_code == 201
+        token = reg.json()["access_token"]
+        assert reg.json()["user"]["username"] == "azaan_dev"
+
+        me_res = client.get("/api/auth/me", headers=auth_headers(token))
+        assert me_res.status_code == 200
+        assert me_res.json()["username"] == "azaan_dev"
+
+        # Duplicate username/email blocked at send-otp
+        dup = client.post(
+            "/api/auth/send-otp",
+            json={"name": "Other", "username": "azaan_dev", "email": "other@example.com"},
+        )
+        assert dup.status_code == 409
+
+        # 2. Login using username + password
+        login_res = client.post(
+            "/api/auth/login",
+            json={"username": "azaan_dev", "password": "StrongPass123!", "remember_me": True},
+        )
+        assert login_res.status_code == 200
+        login_token = login_res.json()["access_token"]
+
+        # Logout revokes token
+        out = client.post("/api/auth/logout", headers=auth_headers(login_token))
+        assert out.status_code == 200
+        assert client.get("/api/auth/me", headers=auth_headers(login_token)).status_code == 401
+
+        # 3. Forgot password -> emails reset link -> reset password
+        fp = client.post("/api/auth/forgot-password", json={"email": "azaan@example.com"})
+        assert fp.status_code == 200
+        token_match = re.search(r"reset-password\?token=([^\s]+)", captured["text"])
+        assert token_match, captured["text"]
+        reset_token = token_match.group(1)
+
+        rp = client.post(
+            "/api/auth/reset-password",
+            json={"token": reset_token, "new_password": "NewStrongPassword456!"},
+        )
+        assert rp.status_code == 200
+
+        # Old password fails, new password succeeds
+        assert client.post(
+            "/api/auth/login",
+            json={"username": "azaan_dev", "password": "StrongPass123!"},
+        ).status_code == 401
+        assert client.post(
+            "/api/auth/login",
+            json={"username": "azaan_dev", "password": "NewStrongPassword456!"},
+        ).status_code == 200
 
 
 def test_full_multilingual_video_workflow_and_user_isolation(client: TestClient):

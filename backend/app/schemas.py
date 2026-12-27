@@ -6,16 +6,33 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 # --- Auth Schemas ---
+class SendOTPRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    email: EmailStr
+
+
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=72)
+    otp: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    username: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=1, max_length=72)
     remember_me: bool = False
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=72)
 
 
 class UserResponse(BaseModel):
@@ -23,6 +40,7 @@ class UserResponse(BaseModel):
 
     id: int
     name: str
+    username: str
     email: str
     created_at: datetime
 

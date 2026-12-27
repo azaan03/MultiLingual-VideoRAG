@@ -88,8 +88,12 @@ window.VoxAPI = (function () {
     getToken,
     setToken,
     clearToken,
+    sendOtp: (payload) => request("/api/auth/send-otp", { method: "POST", body: JSON.stringify(payload) }),
     register: (payload) => request("/api/auth/register", { method: "POST", body: JSON.stringify(payload) }),
     login: (payload) => request("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+    forgotPassword: (email) => request("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
+    resetPassword: (token, new_password) =>
+      request("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token, new_password }) }),
     logout: () => request("/api/auth/logout", { method: "POST" }),
     me: () => request("/api/auth/me"),
     getLanguages: () => request("/api/videos/languages"),

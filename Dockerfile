@@ -36,8 +36,8 @@ RUN pip install --no-cache-dir \
     chromadb \
     sentence-transformers \
     openai-whisper \
-    yt-dlp \
-    pydub
+    pydub \
+    && pip install --no-cache-dir -U "yt-dlp[default]"
 
 # Copy application source code
 COPY core/ ./core/

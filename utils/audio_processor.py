@@ -1,5 +1,6 @@
 """Audio downloading, conversion to Whisper-ready WAV, and chunking utilities."""
 
+import base64
 import os
 from pathlib import Path
 
@@ -40,13 +41,46 @@ if os.path.isfile(os.path.join(FFMPEG_PATH, "ffprobe.exe")):
 # 2. Function 1: Download from URL
 # ---------------------------------------
 
+# Resolve optional YouTube cookies file from env (path or raw/base64 content)
+def _resolve_cookies_file() -> str | None:
+    cookies_file = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
+    if cookies_file and os.path.isfile(cookies_file):
+        return cookies_file
+
+    cookies_content = os.environ.get("YTDLP_COOKIES_CONTENT", "").strip()
+    if not cookies_content:
+        return None
+
+    # Allow either raw Netscape cookies.txt text or a base64-encoded string
+    if "# Netscape" not in cookies_content and "\t" not in cookies_content:
+        try:
+            decoded = base64.b64decode(cookies_content).decode("utf-8")
+            if "\t" in decoded or "# Netscape" in decoded:
+                cookies_content = decoded
+        except Exception:
+            pass
+
+    target = DOWNLOAD_DIR / ".ytdlp_cookies.txt"
+    target.write_text(cookies_content, encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    return str(target)
+
+
 # Download audio from a YouTube/video URL and extract it as a WAV file
 def download_audio_from_url(url: str) -> str:
     """Download best available audio from a video URL as WAV using yt-dlp."""
-    options = {
+    base_options = {
         "format": "bestaudio/best",
         "outtmpl": str(DOWNLOAD_DIR / "%(id)s.%(ext)s"),
         "noplaylist": True,
+        "retries": 3,
+        "fragment_retries": 3,
+        "socket_timeout": 30,
+        "geo_bypass": True,
+        "source_address": "0.0.0.0",
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
@@ -57,11 +91,67 @@ def download_audio_from_url(url: str) -> str:
     }
 
     if os.path.isdir(FFMPEG_PATH):
-        options["ffmpeg_location"] = FFMPEG_PATH
+        base_options["ffmpeg_location"] = FFMPEG_PATH
 
-    with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(url, download=True)
-        original_path = Path(ydl.prepare_filename(info))
+    cookies_file = _resolve_cookies_file()
+    if cookies_file:
+        base_options["cookiefile"] = cookies_file
+
+    proxy = os.environ.get("YTDLP_PROXY", "").strip()
+    if proxy:
+        base_options["proxy"] = proxy
+
+    # Try default client first (uses yt-dlp-ejs + Deno), then fallback YouTube clients
+    # when cloud/datacenter IPs trigger "Failed to extract any player response"
+    client_strategies: list[list[str] | None] = [
+        None,
+        ["android_vr", "tv"],
+        ["mweb", "ios"],
+        ["web_safari", "web"],
+    ]
+
+    info = None
+    original_path = None
+    last_error: Exception | None = None
+
+    for clients in client_strategies:
+        options = dict(base_options)
+        if clients is not None:
+            options["extractor_args"] = {"youtube": {"player_client": clients}}
+
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(url, download=True)
+                original_path = Path(ydl.prepare_filename(info))
+            last_error = None
+            break
+        except Exception as exc:
+            last_error = exc
+            msg = str(exc).lower()
+            retryable = any(
+                marker in msg
+                for marker in (
+                    "failed to extract any player response",
+                    "sign in to confirm",
+                    "requested format is not available",
+                    "http error 403",
+                    "unable to extract",
+                    "player response",
+                )
+            )
+            if not retryable:
+                raise
+
+    if last_error is not None or original_path is None:
+        err_text = str(last_error) if last_error else "Unknown yt-dlp error"
+        if "player response" in err_text.lower() or "sign in to confirm" in err_text.lower():
+            raise RuntimeError(
+                "YouTube blocked audio extraction from this server IP "
+                "(Failed to extract player response). On cloud hosts like Render, set "
+                "YTDLP_COOKIES_CONTENT (or YTDLP_COOKIES_FILE) in environment variables, "
+                "or upload the video/audio file directly."
+            ) from last_error
+        raise last_error or RuntimeError("Failed to download audio from URL.")
 
     output_path = original_path.with_suffix(".wav")
 

@@ -589,6 +589,10 @@ window.VoxPages.Settings = function Settings({ user, theme, toggleTheme }) {
           <label className="form-label">Full Name</label>
           <input className="input" value={user ? user.name : ""} disabled />
         </div>
+        <div className="form-group">
+          <label className="form-label">Username</label>
+          <input className="input" value={user ? user.username : ""} disabled />
+        </div>
         <div className="form-group" style={{ marginBottom: 0 }}>
           <label className="form-label">Email</label>
           <input className="input" value={user ? user.email : ""} disabled />

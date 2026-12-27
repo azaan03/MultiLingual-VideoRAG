@@ -80,22 +80,31 @@
 
     const { AuthPage, Dashboard, Analyze, Videos, VideoDetail, ChatHistory, Settings } = window.VoxPages;
 
+    const [routePath, routeQuery = ""] = route.split("?");
+
     if (!user) {
-      return <AuthPage mode={route === "/register" ? "register" : "login"} onAuth={setUser} navigate={navigate} />;
+      if (routePath === "/reset-password") {
+        const params = new URLSearchParams(routeQuery);
+        return <AuthPage mode="reset" resetToken={params.get("token") || ""} onAuth={setUser} navigate={navigate} />;
+      }
+      if (routePath === "/forgot-password") {
+        return <AuthPage mode="forgot" onAuth={setUser} navigate={navigate} />;
+      }
+      return <AuthPage mode={routePath === "/register" ? "register" : "login"} onAuth={setUser} navigate={navigate} />;
     }
 
-    const videoMatch = route.match(/^\/videos\/(\d+)$/);
+    const videoMatch = routePath.match(/^\/videos\/(\d+)$/);
 
     let pageContent;
     if (videoMatch) {
       pageContent = <VideoDetail videoId={videoMatch[1]} navigate={navigate} />;
-    } else if (route === "/analyze") {
+    } else if (routePath === "/analyze") {
       pageContent = <Analyze navigate={navigate} />;
-    } else if (route === "/videos") {
+    } else if (routePath === "/videos") {
       pageContent = <Videos navigate={navigate} />;
-    } else if (route === "/chat-history") {
+    } else if (routePath === "/chat-history") {
       pageContent = <ChatHistory navigate={navigate} />;
-    } else if (route === "/settings") {
+    } else if (routePath === "/settings") {
       pageContent = <Settings user={user} theme={theme} toggleTheme={toggleTheme} />;
     } else {
       pageContent = <Dashboard user={user} navigate={navigate} />;
@@ -144,7 +153,7 @@
               </span>
               <div className="user-pill-info">
                 <div className="user-pill-name">{user.name}</div>
-                <div className="user-pill-email">{user.email}</div>
+                <div className="user-pill-email">@{user.username}</div>
               </div>
             </div>
             <button type="button" className="btn btn-secondary btn-sm btn-full" onClick={handleLogout}>

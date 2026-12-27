@@ -24,9 +24,12 @@ from app.schemas import (
     ChatHistoryItem,
     ChatMessageResponse,
     ChatRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
     RegisterRequest,
+    ResetPasswordRequest,
+    SendOTPRequest,
     TranslationResponse,
     UserResponse,
     VideoDetailResponse,
@@ -47,9 +50,12 @@ from app.services import (
     get_user_video_or_404,
     read_transcript_file,
     register_user,
+    request_password_reset,
+    reset_user_password,
     revoke_token,
     save_uploaded_media,
     schedule_video_processing,
+    send_registration_otp,
     translate_chat_message,
     validate_youtube_url,
 )
@@ -118,16 +124,41 @@ def health_check():
 
 
 # ==================== AUTH ROUTES ====================
+@app.post("/api/auth/send-otp", response_model=MessageResponse, tags=["Auth"])
+def send_otp(payload: SendOTPRequest, db: Session = Depends(get_db)):
+    send_registration_otp(db, payload.name, payload.username, payload.email)
+    return MessageResponse(message="Verification OTP sent to your email.")
+
+
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    user, token, expires_at = register_user(db, payload.name, payload.email, payload.password)
+    user, token, expires_at = register_user(
+        db,
+        payload.name,
+        payload.username,
+        payload.email,
+        payload.password,
+        payload.otp,
+    )
     return AuthResponse(access_token=token, expires_at=expires_at, user=UserResponse.model_validate(user))
 
 
 @app.post("/api/auth/login", response_model=AuthResponse, tags=["Auth"])
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    user, token, expires_at = authenticate_user(db, payload.email, payload.password, payload.remember_me)
+    user, token, expires_at = authenticate_user(db, payload.username, payload.password, payload.remember_me)
     return AuthResponse(access_token=token, expires_at=expires_at, user=UserResponse.model_validate(user))
+
+
+@app.post("/api/auth/forgot-password", response_model=MessageResponse, tags=["Auth"])
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    request_password_reset(db, payload.email)
+    return MessageResponse(message="If an account exists with this email, a password reset link has been sent.")
+
+
+@app.post("/api/auth/reset-password", response_model=MessageResponse, tags=["Auth"])
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    reset_user_password(db, payload.token, payload.new_password)
+    return MessageResponse(message="Password updated successfully. You can now sign in.")
 
 
 @app.post("/api/auth/logout", response_model=MessageResponse, tags=["Auth"])
